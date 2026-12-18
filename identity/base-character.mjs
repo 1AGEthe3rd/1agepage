@@ -5,6 +5,7 @@ export function generateBaseCharacter({height=1.8,build=1,skin='#B98465',suit='#
  if(!Number.isFinite(height)||height<1.4||height>2.1||!Number.isFinite(build)||build<0.8||build>1.2)throw Error('Unsupported proportions');
  const rgb=x=>{if(typeof x!=='string'||!/^#[0-9a-f]{6}$/i.test(x))throw Error('Invalid color');return [1,3,5].map(i=>{const v=parseInt(x.slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).concat(1);};
  const h=height/1.8,w=h*build;
+ const zeros=(n,fill=0)=>new Uint8Array(n).fill(fill);
  const spec=[
  ['hips',null,[0,.94,0],[.18,.13,.12],1],
  ['spine','hips',[0,1.10,0],[.16,.16,.12],1],
@@ -27,8 +28,8 @@ export function generateBaseCharacter({height=1.8,build=1,skin='#B98465',suit='#
  const nodes=[{name:'1AGE Character',children:[1,18]}],world=[],buffers=[],views=[],accessors=[],primitives=[];
  let size=0;
  function accessor(array,type,componentType,count,bounds={}){
-  const bytes=Buffer.from(array.buffer,array.byteOffset,array.byteLength);
-  const pad=(4-size%4)%4;if(pad){buffers.push(Buffer.alloc(pad));size+=pad;}
+  const bytes=new Uint8Array(array.buffer,array.byteOffset,array.byteLength);
+  const pad=(4-size%4)%4;if(pad){buffers.push(zeros(pad));size+=pad;}
   const view=views.length;views.push({buffer:0,byteOffset:size,byteLength:bytes.length});buffers.push(bytes);size+=bytes.length;
   return accessors.push({bufferView:view,componentType,count,type,...bounds})-1;
  }
@@ -61,8 +62,11 @@ export function generateBaseCharacter({height=1.8,build=1,skin='#B98465',suit='#
  const inverse=world.flatMap(([x,y,z])=>[1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1]);
  const ibm=accessor(new Float32Array(inverse),'MAT4',5126,spec.length);
  const doc={asset:{version:'2.0',generator:'1AGE base character v1',extras:{rigVersion:RIG_VERSION}},scene:0,scenes:[{nodes:[0]}],nodes,skins:[{joints:spec.map((_,i)=>i+1),skeleton:1,inverseBindMatrices:ibm}],meshes:[{primitives}],materials:[skin,suit,accent].map(c=>({pbrMetallicRoughness:{baseColorFactor:rgb(c),metallicFactor:0,roughnessFactor:.8}})),accessors,bufferViews:views,buffers:[{byteLength:size}]};
- const json=Buffer.from(JSON.stringify(doc));const jpad=(4-json.length%4)%4,bpad=(4-size%4)%4;
- const header=Buffer.alloc(20);header.writeUInt32LE(0x46546c67,0);header.writeUInt32LE(2,4);header.writeUInt32LE(28+json.length+jpad+size+bpad,8);header.writeUInt32LE(json.length+jpad,12);header.writeUInt32LE(0x4e4f534a,16);
- const bh=Buffer.alloc(8);bh.writeUInt32LE(size+bpad,0);bh.writeUInt32LE(0x004e4942,4);
- return {glb:Buffer.concat([header,json,Buffer.alloc(jpad,32),bh,...buffers,Buffer.alloc(bpad)]),bones:Object.fromEntries(REQUIRED_BONES.map(n=>[n,n]))};
+ const json=new TextEncoder().encode(JSON.stringify(doc));const jpad=(4-json.length%4)%4,bpad=(4-size%4)%4;
+ const header=zeros(20),hv=new DataView(header.buffer);[0x46546c67,2,28+json.length+jpad+size+bpad,json.length+jpad,0x4e4f534a].forEach((v,i)=>hv.setUint32(i*4,v,true));
+ const bh=zeros(8),bv=new DataView(bh.buffer);bv.setUint32(0,size+bpad,true);bv.setUint32(4,0x004e4942,true);
+ const chunks=[header,json,zeros(jpad,32),bh,...buffers,zeros(bpad)];
+ const bytes=zeros(chunks.reduce((n,c)=>n+c.length,0));let offset=0;
+ for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+ return {glb:typeof Buffer!=='undefined'?Buffer.from(bytes):bytes,bones:Object.fromEntries(REQUIRED_BONES.map(n=>[n,n]))};
 }
