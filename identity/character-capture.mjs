@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const selected=new Map(), generations=new Map();
 const types=new Set(['image/jpeg','image/png','image/webp']);
-function status(message){$('status').textContent=message??(selected.size===2?'Both photos ready locally. Generation is not connected.':'Select both photographs.');}
+function status(message){$('status').textContent=message??(selected.size===2?'Both photos ready locally. Adjust appearance and generate your model.':'Select both photographs.');}
 function clear(kind){generations.set(kind,(generations.get(kind)||0)+1);const old=selected.get(kind);if(old)URL.revokeObjectURL(old.url);selected.delete(kind);const img=$(kind+'-preview');img.removeAttribute('src');img.hidden=true;for(const suffix of ['camera','file'])$(kind+'-'+suffix).value='';status();}
 async function choose(kind,file){if(!file)return;clear(kind);const version=generations.get(kind);
  if(!types.has(file.type)||file.size>12*1024*1024||!file.size){status('Choose a JPEG, PNG or WebP image up to 12 MB.');return;}
