@@ -1,3 +1,4 @@
+import {characterAnimations} from './character-animations.mjs';
 import {REQUIRED_BONES,RIG_VERSION} from './character-contract.mjs';
 // A deterministic, skinned GLB prototype. Inputs are explicit appearance
 // parameters, not biometric estimates. Geometry is a stylized base mannequin.
@@ -61,7 +62,8 @@ export function generateBaseCharacter({height=1.8,build=1,skin='#B98465',suit='#
  nodes.push({name:'Skinned mannequin',mesh:0,skin:0});
  const inverse=world.flatMap(([x,y,z])=>[1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1]);
  const ibm=accessor(new Float32Array(inverse),'MAT4',5126,spec.length);
- const doc={asset:{version:'2.0',generator:'1AGE base character v1',extras:{rigVersion:RIG_VERSION}},scene:0,scenes:[{nodes:[0]}],nodes,skins:[{joints:spec.map((_,i)=>i+1),skeleton:1,inverseBindMatrices:ibm}],meshes:[{primitives}],materials:[skin,suit,accent].map(c=>({pbrMetallicRoughness:{baseColorFactor:rgb(c),metallicFactor:0,roughnessFactor:.8}})),accessors,bufferViews:views,buffers:[{byteLength:size}]};
+ const animations=characterAnimations({accessor,byName,hipTranslation:world[byName.hips],heightScale:h});
+ const doc={animations,asset:{version:'2.0',generator:'1AGE base character v1',extras:{rigVersion:RIG_VERSION}},scene:0,scenes:[{nodes:[0]}],nodes,skins:[{joints:spec.map((_,i)=>i+1),skeleton:1,inverseBindMatrices:ibm}],meshes:[{primitives}],materials:[skin,suit,accent].map(c=>({pbrMetallicRoughness:{baseColorFactor:rgb(c),metallicFactor:0,roughnessFactor:.8}})),accessors,bufferViews:views,buffers:[{byteLength:size}]};
  const json=new TextEncoder().encode(JSON.stringify(doc));const jpad=(4-json.length%4)%4,bpad=(4-size%4)%4;
  const header=zeros(20),hv=new DataView(header.buffer);[0x46546c67,2,28+json.length+jpad+size+bpad,json.length+jpad,0x4e4f534a].forEach((v,i)=>hv.setUint32(i*4,v,true));
  const bh=zeros(8),bv=new DataView(bh.buffer);bv.setUint32(0,size+bpad,true);bv.setUint32(4,0x004e4942,true);
