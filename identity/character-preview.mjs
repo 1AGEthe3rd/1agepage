@@ -12,7 +12,7 @@ export function readPreviewMesh(glb){
 const $=id=>document.getElementById(id);
 export function mountPreview(){
  const canvas=$('model-preview'),ctx=canvas.getContext('2d'),status=$('model-status'),button=$('generate-character');
- let mesh=null,yaw=.42,drag=null;
+ let mesh=null,yaw=.42,drag=null,model=null;
  function draw(){
   const w=canvas.width,h=canvas.height;ctx.fillStyle='#091419';ctx.fillRect(0,0,w,h);
   if(!mesh)return;
@@ -35,20 +35,22 @@ export function mountPreview(){
   triangles.sort((a,b)=>a.z-b.z);
   for(const t of triangles){ctx.beginPath();ctx.moveTo(t.a[0],t.a[1]);ctx.lineTo(t.b[0],t.b[1]);ctx.lineTo(t.c[0],t.c[1]);ctx.closePath();ctx.fillStyle='rgb('+t.color.join(',')+')';ctx.fill();}
  }
- function generate(){
+ function generate(founder=false){
   try{
    const options=normalizeAppearance({height:Number($('appearance-height').value),build:Number($('appearance-build').value),skin:$('appearance-skin').value});
-   const result=generateBaseCharacter(options);mesh=readPreviewMesh(result.glb);yaw=.42;draw();
+   const result=generateBaseCharacter(founder?{...options,skin:'#513326',suit:'#191923',accent:'#191923',founder:true}:options);model=result.glb;$('download-character').disabled=false;mesh=readPreviewMesh(result.glb);yaw=.42;draw();
    status.textContent='Local 3D model generated. Drag or use the arrow buttons to rotate. Account saving is not connected.';
   }catch(e){mesh=null;draw();status.textContent='Generation failed: '+e.message;}
  }
- button.addEventListener('click',generate);
+ button.addEventListener('click',()=>generate(false));
+ $('founder-character').onclick=()=>generate(true);
+ $('download-character').onclick=()=>{if(!model)return;const url=URL.createObjectURL(new Blob([model],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download='1age-character.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  for(const id of ['appearance-height','appearance-build','appearance-skin'])$(id).addEventListener('input',()=>{if(mesh)status.textContent='Appearance changed. Generate again to update the preview.';});
  canvas.addEventListener('pointerdown',e=>{if(!mesh)return;drag={id:e.pointerId,x:e.clientX};canvas.setPointerCapture(e.pointerId);});
  canvas.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;yaw+=(e.clientX-drag.x)*.015;drag.x=e.clientX;draw();});
  for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,()=>{drag=null;});
  $('rotate-left').onclick=()=>{yaw-=.35;draw();};$('rotate-right').onclick=()=>{yaw+=.35;draw();};
- function clear(){mesh=null;draw();status.textContent='No generated model.';}
+ function clear(){model=null;$('download-character').disabled=true;mesh=null;draw();status.textContent='No generated model.';}
  $('clear').addEventListener('click',clear);$('appearance-reset').addEventListener('click',clear);addEventListener('pagehide',clear);
  draw();
 }
