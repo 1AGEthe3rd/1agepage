@@ -9,6 +9,23 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: identity_test
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: identity_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U identity_test -d identity_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://identity_test:ci-only-password@localhost:5432/identity_test
+      IDENTITY_TEST_DATABASE: 'yes'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,3 +35,9 @@ jobs:
         run: find identity -name '*.mjs' -print0 | xargs -0 -n1 node --check
       - name: Contract tests
         run: node --test identity/tests/*.test.mjs
+      - name: Install API dependencies
+        run: npm install --prefix identity --no-audit --no-fund
+      - name: Apply test database migrations
+        run: node identity/migrate.mjs
+      - name: Account persistence integration test
+        run: node --test identity/tests/account-flow.integration.mjs
