@@ -16,6 +16,7 @@ async function begin(register){
  location.assign(url.href);
 }
 async function init(){
+ if(JSON.parse(document.querySelector('#identity-config').textContent).accountEnabled!==true){status.textContent='Account sign-in is being configured. Try the local Character Studio now.';return;}
  if(location.origin!=='https://1age.page')throw Error('Account entry requires the configured HTTPS origin.');
  const params=new URLSearchParams(location.search);
  if(params.has('code')||params.has('error')){
