@@ -1,3 +1,4 @@
+import {mountAccountStudio} from './account-studio.mjs';
 const issuer='https://keycloak-staging-d1de8d8c.up.railway.app/realms/1age';
 const clientId='1age-page';
 const redirectUri='https://1age.page/identity/signin.html';
@@ -26,8 +27,15 @@ async function init(){
   if(!r.ok)throw Error('Account exchange failed.');
   const result=await r.json();
   if(typeof result.access_token!=='string')throw Error('Missing access token.');
-  // Token stays in memory. Profile editor integration is a separate step.
-  status.textContent='Account authorization completed. Profile connection is not configured yet.';
+  const config=JSON.parse(document.querySelector('#identity-config').textContent);
+  let apiOrigin;try{apiOrigin=new URL(config.apiOrigin);if(apiOrigin.protocol!=='https:'||apiOrigin.origin!==config.apiOrigin)throw Error();}catch{throw Error('Account API is not configured yet.');}
+  const token=result.access_token,expires=Date.now()+Math.max(0,Number(result.expires_in)||0)*1000;
+  const getAccessToken=()=>{if(Date.now()>=expires-5000)throw Error('Session expired. Sign in again.');return token;};
+  const studio=document.querySelector('#account-studio');studio.hidden=false;
+  status.textContent='Signed in. Your personal studio is ready.';
+  buttons[0].textContent='Sign in again';buttons[0].disabled=false;buttons[0].onclick=()=>begin(false).catch(e=>{status.textContent=e.message;});
+  await mountAccountStudio(studio,{apiOrigin:apiOrigin.origin,getAccessToken});
+  document.querySelector('#world-link').hidden=false;
   return;
  }
  const r=await fetch(issuer+'/.well-known/openid-configuration',{cache:'no-store',redirect:'error'});
