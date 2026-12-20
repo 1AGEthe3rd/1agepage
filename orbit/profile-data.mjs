@@ -11,7 +11,7 @@ export const pageLinks = {
 export const founder = {
   name: '1AGE James',
   handle: '@1agejames',
-  bio: 'Founder · 1AGEthe3rd Virtual Studio. Building a 3D-first discovery ecosystem.',
+  bio: 'Founder of 1AGE.com | Blockchain infrastructure for 1 unified global economy',
   status: 'Demo profile',
   accent: 0x1bfd9c,
   avatar: null,
