@@ -20,10 +20,12 @@
         "https://1age.page/identity/signin.html"
       ],
       "webOrigins": [
-        "https://1age.page"
+        "https://1age.page",
+        "https://1age.world"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://1age.page/identity/signin.html"
       },
       "protocolMappers": [
         {

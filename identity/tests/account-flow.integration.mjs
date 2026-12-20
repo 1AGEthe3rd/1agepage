@@ -23,6 +23,15 @@ test('profile and GLB account round trip with isolated test identities',async()=
   assert.equal(r.status,200);assert.equal((await r.json()).handle,handle);
   assert.equal((await req('/public?handle='+handle)).status,404);
   assert.equal((await req('/profile','b',{handle,display_name:'Collision'})).status,409);
+  assert.equal((await req('/profile','a',{handle:handle+'x',display_name:'Rename'})).status,409);
+  const edited={handle,display_name:'Edited name',bio:'Only visible by consent',discoverable:true};
+  assert.equal((await req('/profile','a',edited)).status,200);
+  const visible=await req('/public?handle='+handle);
+  assert.equal(visible.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await visible.json(),{handle,display_name:edited.display_name,bio:edited.bio});
+  assert.equal((await req('/profile','a',{...edited,discoverable:false})).status,200);
+  assert.equal((await req('/public?handle='+handle)).status,404);
+  assert.equal((await (await req('/profile','a')).json()).bio,edited.bio);
   const appearance={height:1.8,build:1,skin:'#b98465'};
   assert.equal((await req('/character','b',appearance)).status,409);
   assert.equal((await req('/character','a',{...appearance,assetKey:'arbitrary'})).status,400);
