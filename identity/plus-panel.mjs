@@ -41,6 +41,7 @@ async function call(path,body){
   headers:{Authorization:'Bearer '+await getAccessToken(),...(body?{'Content-Type':'application/json'}:{})},
   body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)});
  if(r.status===401){signedOut();throw Error('Sign in again.');}
+ if(!r.ok&&path==='admin/payments')throw Error((await r.json().catch(()=>null))?.error||'Access denied or stale configuration. Reload.');
  if(!r.ok)throw Error('Request unavailable. Refresh your membership.');
  return r.status===204?null:r.json();
 }
@@ -127,6 +128,12 @@ async function show(){
  const m=await call('me?code='+encodeURIComponent(code));
  send({handle:m.handle,active:!!m.active});
  if(home)return;
+ if(!embedded&&query.get('section')==='payments'){
+  add('p','Page profile ID · '+m.profileId);
+  if(m.founder){const panel=add('section');panel.id='payments';await payments(panel);}
+  else add('p','Founder access required.');
+  button('Sign out',logout);return;
+ }
  if(fromMenu){
   opener.postMessage({kind:'plus-panel',confirmed:true,handle:m.handle,active:!!m.active},'https://1age.com');
   add('p','Signed in. Return to 1AGE to open your Page shortcuts.');
@@ -181,7 +188,7 @@ async function show(){
   if(o.activated)add('p',date(o.activated)+' – '+date(o.valid_until),d);
   if(o.signature)add('p',o.signature,d);
  }
- if(m.admin)admin();
+ if(m.admin)admin(m.founder);
 }
 async function logout(){
  try{await authorize('logout');}
@@ -190,8 +197,57 @@ async function logout(){
   signedOut();
  }
 }
-function admin(){
+async function payments(box,body){
+ const data=await call('admin/payments',body);
+ box.replaceChildren();
+ add('h2','Founder payments',box);
+ add('p','Cash + Plus · '+data.network+' · Live payments disabled',box);
+ add('h3','Readiness',box);
+ for(const [name,ok] of Object.entries(data.checks)){
+  add('p',(ok?'✓ Complete · ':'Missing · ')+name,box).className=ok?'ok':'missing';
+ }
+ for(const reason of data.blockers)add('p',reason,box).className='missing';
+ if(data.network!=='mainnet-beta')return;
+ add('p','Cash treasury · '+data.cash,box);
+ add('p','Use public addresses only. Never enter a private key or recovery phrase.',box);
+ const fields={},s=data.settings;
+ let dirty=false;
+ const mark=()=>{dirty=true;verify.disabled=request.disabled=true;status.textContent='Save changes before verification.';};
+ for(const [key,title] of Object.entries({wallet:'Plus revenue wallet · Solana public address',merchant:'Registered merchant name',support:'Support email or HTTPS address',terms:'Terms URL',privacy:'Privacy URL',refunds:'Refund policy URL',admins:'Studio administrators · Page profile IDs, comma separated'})){
+  const input=fields[key]=field(box,title);
+  input.value=key==='admins'?(s.admins||[]).join(', '):s[key]||'';
+  input.autocomplete='off';input.spellcheck=false;input.oninput=mark;
+ }
+ add('p','Administrators can access reports, reconciliation and campaigns. Founder controls stay private.',box);
+ for(const [key,title] of [['compliance','I have completed the licensing and compliance review.'],['benefits','I approve the Plus benefits.']]){
+  const label=add('label','',box),input=fields[key]=add('input','',label);
+  input.type='checkbox';input.checked=!!s[key];input.onchange=mark;label.append(title);
+ }
+ const status=add('p','',box);status.role='status';
+ const update=async(action,extra={})=>{
+  try{await payments(box,{action,revision:data.revision,...extra});box.scrollIntoView();}
+  catch(e){status.textContent=e.message;status.scrollIntoView({block:'nearest'});}
+ };
+ button('Save configuration',()=>{
+  const settings=Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.type==='checkbox'?i.checked:i.value.trim()]));
+  settings.admins=settings.admins?settings.admins.split(',').map(v=>v.trim().toLowerCase()):[];
+  if(JSON.stringify(settings.admins)!==JSON.stringify(s.admins||[])&&!window.confirm('Replace delegated administrators with these Page IDs? '+(settings.admins.join(', ')||'None')))return;
+  return update('save',{settings});
+ },box,true);
+ button('Verify Mainnet wallets',()=>!dirty&&update('verify'),box);
+ const verify=box.lastElementChild;verify.disabled=!s.wallet;
+ add('p',data.requested?'Activation review requested. Payments remain disabled.':'A review request never enables charges.',box);
+ button('Request activation review',()=>{
+  if(!dirty&&window.confirm('Submit this saved configuration for review?'))return update('request',{confirm:'REQUEST REVIEW'});
+ },box);
+ const request=box.lastElementChild;
+ request.disabled=data.requested||!Object.values(data.checks).every(Boolean);
+ if(data.requested)button('Withdraw request',()=>update('revoke'),box);
+ button('Enable live payments · Blocked',()=>{},box);box.lastElementChild.disabled=true;
+}
+function admin(founder){
  const box=add('details');add('summary','Studio administration',box);
+ if(founder)link('Founder payments','https://1age.page/identity/plus.html?section=payments',box);
  const lookup=field(box,'Exact handle, order ID or signature');
  const report=add('pre','',box);
  button('View report',async()=>{
