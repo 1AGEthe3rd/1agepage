@@ -14,10 +14,19 @@ export async function provider(config){
 export const reference=shared.newReference;
 export const entitled=(order,now=new Date())=>!!order&&order.state==='paid'&&order.activated<=now&&order.valid_until>now;
 export async function offer(db,profile,network,code=''){
+ // The deadline limits enrollment. Existing members keep their two discounted renewals.
+ if(profile){
+  const {rows:[history]}=await db.query(`SELECT count(*)::int AS paid,
+   bool_and(campaign IS NOT DISTINCT FROM 'christmas' AND cents=111 AND months=1) AS enrolled
+   FROM plus_orders WHERE profile=$1 AND network=$2 AND state='paid'`,[profile,network]);
+  if(history.enrolled && history.paid<3)
+   return {code:'christmas',cents:111,months:1,remaining:3-history.paid,ends:null};
+ }
  const {rows:[row]}=await db.query(`SELECT code,cents,months,ends FROM plus_campaigns WHERE
   starts<=now() AND ends>now() AND (public OR code=$1)
   AND NOT EXISTS(SELECT 1 FROM plus_orders WHERE profile=$2 AND network=$3 AND state='paid')
   ORDER BY (code=$1) DESC,months DESC,cents LIMIT 1`,[code,profile,network]);
+ if(row?.code==='christmas' && row.months===1 && row.cents===111)row.remaining=3;
  return row||{code:null,cents:price,months:1,ends:null};
 }
 export async function transact(pool,profile,fn){

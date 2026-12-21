@@ -30,7 +30,7 @@ test('Page ownership, promotion, wallet checks, fulfillment and expiry',async()=
   const first=await (await call('me',a)).json();
   assert.notEqual(first.handle,(await (await call('me',b)).json()).handle);
   assert.equal(first.handle,(await (await call('me',a)).json()).handle);
-  const {ends:end,cents,months}=(await pool.query("SELECT ends,cents,months FROM plus_campaigns WHERE code='christmas'")).rows[0];assert.equal(cents,111);assert.equal(months,3);
+  const {ends:end,cents,months}=(await pool.query("SELECT ends,cents,months FROM plus_campaigns WHERE code='christmas'")).rows[0];assert.equal(cents,111);assert.equal(months,1);
   assert.equal(end.toISOString(),'2027-02-01T08:00:00.000Z');
   const cfg={enabled:true,network:'devnet',treasury:reference(),ata:reference()};
   const sdk=await provider(cfg);
