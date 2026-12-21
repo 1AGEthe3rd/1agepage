@@ -8,6 +8,14 @@ const send=data=>{if(embedded)parent.postMessage({kind:'plus-panel',...data},ori
 const money=n=>'$'+(n/100).toFixed(2);
 const date=t=>new Date(t).toLocaleString();
 const standalonePage=!embedded&&new URLSearchParams(location.search).get('surface')==='page';
+if(embedded&&!home)document.body.classList.add('plus-embed');
+if(!embedded){
+ document.body.classList.add('page-account');
+ const brand=document.createElement('header');
+ brand.className='cash-style-brand';
+ brand.innerHTML='<app-menu></app-menu>'+(standalonePage?'Page':'Plus');
+ root.before(brand);
+}
 const query=new URLSearchParams(location.search);
 const fromMenu=standalonePage&&query.get('from')==='menu'&&opener;
 if(!embedded)document.body.classList.add('standalone');
@@ -39,12 +47,12 @@ async function call(path,body){
 function signedOut(){
  root.replaceChildren();send({handle:null,active:false});
  if(home)return;
- add('h2',standalonePage?'1AGE Page':'Continue with Page');
+ if(!embedded)add('h2',standalonePage?'Your account':'Continue with Page');
  if(standalonePage){
   link('Open the Page pillar','https://1age.page/');
   link('Optional Plus membership','https://1age.plus/?src=page');
  }
- add('p','Use your existing 1AGE account or create a free Page account. No payment is required.');
+ add('p',embedded?'Continue with Page':'Use your existing 1AGE account or create a free Page account. No payment is required.');
  const registering=query.get('register')==='1';
  button('Sign in',async()=>{await authorize('login');await show();},root,!registering);
  button('Create free Page',async()=>{await authorize('register');await show();},root,registering);
