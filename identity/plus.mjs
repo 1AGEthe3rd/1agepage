@@ -40,18 +40,28 @@ export function plusRoutes(pool,identity,env=process.env){
   req.profile=profile;
   next();
  }));
+ // Solana Pay transfers are single-use. A preference is never a spending grant.
+ r.post('/preferences',wrap(async(req,res)=>{
+  const {method,reminders}=req.body||{};
+  if(method!=='manual'||typeof reminders!=='boolean')return res.status(400).json({error:'Only Manual Pay is available'});
+  await pool.query(`INSERT INTO plus_reminders(profile,network,enabled) VALUES($1,$2,$3)
+   ON CONFLICT(profile,network) DO UPDATE SET enabled=excluded.enabled`,[req.profile.id,network,reminders]);
+  res.json({method,reminders});
+ }));
  r.get('/me',wrap(async(req,res)=>{
   const {id:owner,handle}=req.profile;
   const orders=(await pool.query(`SELECT id,months,cents,campaign,created_at,activated,valid_until,expires_at,signature,
    CASE WHEN state='pending' AND expires_at<=now() THEN 'expired' ELSE state END state
    FROM plus_orders WHERE profile=$1 AND network=$2 ORDER BY created_at DESC LIMIT 100`,[owner,network])).rows;
   const active=orders.find(o=>entitled(o));
-  res.json({...info,handle,admin:admins.has(owner),active:active||null,orders,
+  const prefs=await pool.query('SELECT enabled FROM plus_reminders WHERE profile=$1 AND network=$2',[owner,network]);
+  const reminders=prefs.rows[0]?.enabled??true;
+  res.json({...info,method:'manual',reminders,handle,admin:admins.has(owner),active:active||null,orders,
    offer:await offer(pool,owner,network,code(req.query.code))});
  }));
  r.post('/order',wrap(async(req,res)=>{
   if(!config.enabled)return res.status(403).json({error:'Payments disabled'});
-  if(req.body?.approve!==true)return res.sendStatus(400);
+  if((req.body?.method??'manual')!=='manual'||req.body?.approve!==true)return res.sendStatus(400);
   const sdk=await provider(config);
   await sdk.checkNetwork('USDC');
   const o=await createOrder(pool,req.profile.id,config,req.body);

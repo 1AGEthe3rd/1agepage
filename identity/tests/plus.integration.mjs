@@ -28,6 +28,13 @@ test('Page ownership, promotion, wallet checks, fulfillment and expiry',async()=
   assert.equal((await call('admin',a)).status,200);
   assert.equal((await call('order',a,'POST')).status,403);
   const first=await (await call('me',a)).json();
+  assert.equal(first.method,'manual');
+  assert.equal(first.reminders,true);
+  const preferences=method=>fetch(url+'preferences',{method:'POST',headers:{authorization:a,'Content-Type':'application/json'},body:JSON.stringify({method,reminders:false,profile:b})});
+  assert.equal((await preferences('auto')).status,400);
+  assert.equal((await preferences('manual')).status,200);
+  assert.equal((await (await call('me',a)).json()).reminders,false);
+  assert.equal((await (await call('me',b)).json()).reminders,true);
   assert.notEqual(first.handle,(await (await call('me',b)).json()).handle);
   assert.equal(first.handle,(await (await call('me',a)).json()).handle);
   const {ends:end,cents,months}=(await pool.query("SELECT ends,cents,months FROM plus_campaigns WHERE code='christmas'")).rows[0];assert.equal(cents,111);assert.equal(months,1);
