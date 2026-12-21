@@ -1,3 +1,4 @@
+import {plusRoutes} from './plus.mjs';
 import express from 'express';
 import pg from 'pg';
 import {createIdentityMiddleware} from './auth.mjs';
@@ -10,13 +11,15 @@ export function createApp({pool,identity,origins=[],signPrivateAsset,apiOrigin})
  app.use((req,res,next)=>{
   res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
   const origin=req.get('Origin');
-  if(origin){if(!allowed.has(origin))return res.status(403).json({error:'Origin not allowed'});
+  const publicPlus=['/api/plus/metric','/api/plus/offer'].includes(req.path)&&['https://1age.com','https://1age.plus'].includes(origin);
+  if(origin){if(!allowed.has(origin)&&!publicPlus)return res.status(403).json({error:'Origin not allowed'});
    res.set('Access-Control-Allow-Origin',origin);res.vary('Origin');
    res.set('Access-Control-Allow-Headers','Authorization, Content-Type');res.set('Access-Control-Allow-Methods','GET, POST, OPTIONS');}
   if(req.method==='OPTIONS')return res.sendStatus(204);next();
  });
  app.use(express.json({limit:'16kb'}));
  app.get('/healthz',async(req,res)=>{try{await pool.query('SELECT 1 FROM page_profiles LIMIT 1');res.json({status:'ready',characterStorageConfigured:!!signPrivateAsset});}catch{res.status(503).json({status:'database unavailable'});}});
+ app.use('/api/plus',plusRoutes(pool,identity));
  app.use('/api/page',profileRoutes(pool,identity));
  if(apiOrigin)app.use('/api/page',accountCharacterRoutes(pool,identity,apiOrigin));
  if(signPrivateAsset)app.use('/api/page',characterRoutes(pool,identity,signPrivateAsset));

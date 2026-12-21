@@ -7,7 +7,7 @@ try{
  client=await pool.connect();
  await client.query('SELECT pg_advisory_lock(17012023)');
  try{
-  for(const path of ['./schema.sql','./migrations/020-character-model.sql']){
+  for(const path of ['./schema.sql','./migrations/020-character-model.sql','./migrations/027-plus.sql']){
    await client.query(await readFile(new URL(path,import.meta.url),'utf8'));
    console.log('Applied '+path);
   }
