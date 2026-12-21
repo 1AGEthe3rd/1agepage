@@ -1,3 +1,4 @@
+import {installSettings} from './payment-settings.mjs';
 import {Router} from 'express';
 import {closed,offer,entitled,provider,createOrder,reconcile,request} from './plus-service.mjs';
 const wrap=fn=>async(req,res,next)=>{try{await fn(req,res,next);}catch{res.status(503).json({error:'Plus temporarily unavailable'});}};
@@ -40,6 +41,9 @@ export function plusRoutes(pool,identity,env=process.env){
   req.profile=profile;
   next();
  }));
+ const founder=id(env.PLUS_FOUNDER_PROFILE_ID)?env.PLUS_FOUNDER_PROFILE_ID.toLowerCase():null;
+ const delegated=installSettings(r,pool,wrap,network,founder,{merchant:info.merchant||'',...Object.fromEntries(['support','terms','privacy','refunds'].map(k=>[k,urls[k]||'']))},limit);
+ const admin=async owner=>admins.has(owner)||await delegated(owner);
  // Solana Pay transfers are single-use. A preference is never a spending grant.
  r.post('/preferences',wrap(async(req,res)=>{
   const {method,reminders}=req.body||{};
@@ -56,7 +60,7 @@ export function plusRoutes(pool,identity,env=process.env){
   const active=orders.find(o=>entitled(o));
   const prefs=await pool.query('SELECT enabled FROM plus_reminders WHERE profile=$1 AND network=$2',[owner,network]);
   const reminders=prefs.rows[0]?.enabled??true;
-  res.json({...info,method:'manual',reminders,handle,admin:admins.has(owner),active:active||null,orders,
+  res.json({...info,method:'manual',reminders,handle,profileId:owner,founder:owner===founder,admin:await admin(owner),active:active||null,orders,
    offer:await offer(pool,owner,network,code(req.query.code))});
  }));
  r.post('/order',wrap(async(req,res)=>{
@@ -76,7 +80,7 @@ export function plusRoutes(pool,identity,env=process.env){
   res.sendStatus(204);
  }
  r.post('/check',wrap((req,res)=>check(req,res,false)));
- r.use('/admin',(req,res,next)=>admins.has(req.profile.id)?next():res.sendStatus(403));
+ r.use('/admin',wrap(async(req,res,next)=>(await admin(req.profile.id))?next():res.sendStatus(403)));
  r.post('/admin/reconcile',wrap((req,res)=>check(req,res,true)));
  r.get('/admin',wrap(async(req,res)=>{
   const {rows:[stats]}=await pool.query(`WITH latest AS (SELECT DISTINCT ON(profile) * FROM plus_orders WHERE state='paid' AND network=$1 ORDER BY profile,valid_until DESC)

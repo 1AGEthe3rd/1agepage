@@ -1,0 +1,86 @@
+import bs58 from 'bs58';
+import {rpc,solanaPay,mint,system,token} from './provider.mjs';
+
+// Public destinations pinned to Cash server/solana.mjs. Never accept overrides from the browser.
+export const cash='FE5prDCD79bb1ud8zrGouSQJKMbcdHsxJdNRFqfJA7Cz';
+const cashAta='9whsBPefTU39t1TNbZ1jTnjFMKqsyGjVNW4tNZVjNf6y';
+const fields=['merchant','support','terms','privacy','refunds','wallet','admins','compliance','benefits'];
+const guid=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export function validate(s,founder){
+ if(!s||Object.keys(s).some(k=>!fields.includes(k)))throw Error();
+ for(const k of fields){
+  const v=s[k];
+  if(['compliance','benefits'].includes(k)){if(typeof v!=='boolean')throw Error();continue;}
+  if(k==='admins'){
+   if(!Array.isArray(v)||v.length>25||v.some(x=>typeof x!=='string'||!guid.test(x)||x===founder)||new Set(v).size!==v.length)throw Error();
+   continue;
+  }
+  if(typeof v!=='string'||v!==v.trim()||/[\x00-\x1f]/.test(v)||v.length>500)throw Error();
+  if(!v)continue;
+  if(k==='wallet'){
+   if(v.length>44||[cash,cashAta,system,token,mint].includes(v)||bs58.decode(v).length!==32)throw Error();
+  }else if(k==='merchant'){
+   if(v.length>140)throw Error();
+  }else if(k!=='support'||!/^[-\w.+]+@[\w.-]+\.[a-z]{2,}$/i.test(v)){
+   const u=new URL(v);
+   if(u.protocol!=='https:'||u.username||u.password)throw Error();
+  }
+ }
+}
+export async function verify(wallet,call=rpc){
+ const treasury=solanaPay({treasury:cash,ata:cashAta,label:'1AGE Cash'});
+ await treasury.checkNetwork('USDC',call);
+ const {value}=await call('getAccountInfo',[wallet,{encoding:'base64',commitment:'finalized'}]);
+ if(value?.owner!==system||value.executable||value.space!==0)throw Error();
+ const accounts=await call('getTokenAccountsByOwner',[wallet,{mint},{encoding:'jsonParsed',commitment:'finalized'}]);
+ if(accounts.value.length!==1)throw Error();
+ const ata=accounts.value[0].pubkey;
+ await solanaPay({treasury:wallet,ata,label:'1AGE Plus'}).checkNetwork('USDC',call);
+}
+export function readiness(row){
+ const s=row.settings;
+ const checks={};
+ for(const [key,label] of Object.entries({wallet:'Separate revenue wallet',merchant:'Legal merchant',support:'Support contact',terms:'Terms',privacy:'Privacy policy',refunds:'Refund policy',compliance:'Licensing and compliance reviewed',benefits:'Plus benefits approved'}))checks[label]=!!s[key];
+ checks['Mainnet wallet and USDC checks within 24 hours']=!!row.checked_at&&Date.now()-new Date(row.checked_at)<86400000;
+ return checks;
+}
+export function installSettings(r,pool,wrap,network,founder,defaults,limit){
+ const read=async()=> (await pool.query('SELECT * FROM plus_payment_settings WHERE network=$1',[network])).rows[0];
+ const present=row=>({network,revision:row.revision,cash,settings:{...defaults,...row.settings},checks:readiness(row),
+  requested:!!row.requested_by,enabled:false,blockers:network==='devnet'?['Devnet only']: [
+   'Cash is sandbox only. Live settlement and ledger isolation require verification.',
+   'Plus checkout is Devnet only. Signed Devnet verification and shared replay prevention and reconciliation are required.']});
+ const path='/admin/payments';
+ r.use(path,(req,res,next)=>req.profile.id===founder?next():res.sendStatus(403));
+ r.get(path,wrap(async(req,res)=>res.json(present(await read()))));
+ r.post(path,wrap(async(req,res)=>{
+  const {action,revision,settings,confirm}=req.body||{};
+  if(network!=='mainnet-beta'||!['save','verify','request','revoke'].includes(action))return res.sendStatus(403);
+  const row=await read();
+  if(row.revision!==revision)return res.status(409).json({error:'Settings changed. Reload before continuing.'});
+  if(action==='save'){
+   try{validate(settings,founder);}catch{return res.status(400).json({error:'Check the public wallet, legal fields, HTTPS links and Page IDs.'});}
+   const ids=settings.admins;
+   if(ids.length&&(await pool.query('SELECT id FROM page_profiles WHERE id=ANY($1::uuid[])',[ids])).rows.length!==ids.length)
+    return res.status(400).json({error:'Check administrator Page IDs.'});
+  }
+  if(action==='verify'){
+   if(!row.settings.wallet||limit('wallet:'+founder,4))return res.status(400).json({error:'Save a public wallet first or retry in a minute.'});
+   try{await verify(row.settings.wallet);}catch{return res.status(422).json({error:'Verification failed. Check Mainnet RPC, the system wallet and both USDC accounts.'});}
+  }
+  if(action==='request'&&(confirm!=='REQUEST REVIEW'||!Object.values(readiness(row)).every(Boolean)))
+   return res.status(409).json({error:'Complete all checks and confirm the review request.'});
+  // One atomic write. Every configuration change invalidates verification and prior consent.
+  const result=await pool.query(`WITH changed AS (
+   UPDATE plus_payment_settings SET revision=revision+1,settings=$3::jsonb,
+   checked_at=CASE WHEN $4='save' THEN NULL WHEN $4='verify' THEN now() ELSE checked_at END,
+   requested_by=CASE WHEN $4='request' THEN $5::uuid END,
+   requested_at=CASE WHEN $4='request' THEN now() END
+   WHERE network=$1 AND revision=$2 RETURNING *),
+   audit AS (INSERT INTO plus_admin_log SELECT $5::uuid,'payments '||network||' '||$4||' rev '||revision,now() FROM changed)
+   SELECT * FROM changed`,[network,revision,JSON.stringify(action==='save'?settings:row.settings),action,founder]);
+  if(!result.rows.length)return res.sendStatus(409);
+  res.json(present(result.rows[0]));
+ }));
+ return async id=>id===founder||!!(await read()).settings.admins?.includes(id);
+}
