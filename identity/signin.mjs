@@ -1,6 +1,8 @@
-// Keycloak callback only. Never put account tokens in a URL or browser storage.
-const params=new URLSearchParams(location.search);
+// Only the originating Page surface receives its single-use PKCE code.
+const q=new URLSearchParams(location.search);
 history.replaceState(null,'',location.pathname);
-if(window.opener && params.has('state')){
- window.opener.postMessage({state:params.get('state'),code:params.get('code'),error:params.get('error')},'https://1age.world');
-}else location.replace('https://1age.page/');
+const state=q.get('state');
+const page=state?.startsWith('plus-');
+const target=page&&parent!==window?parent:opener;
+if(target&&state)target.postMessage({state,code:q.get('code'),error:q.get('error')},page?'https://1age.page':'https://1age.world');
+else location.replace('https://1age.page/');

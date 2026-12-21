@@ -35,20 +35,26 @@ async function getAccessToken(){
  return session.access_token;
 }
 const client=createSharedIdentityClient({apiOrigin,getAccessToken});
-function authorize(action){
+export function authorize(action){
+ const silent=action==='silent';
+ const account=location.origin==='https://1age.page';
  const logout=action==='logout';
  const hint=session?.id_token;
  clear();
  const epoch=generation;
- const state=random(),verifier=random();
- const popup=window.open('about:blank','Page_'+state,'popup,width=520,height=740');
+ const state=(account?'plus-':'')+random(),verifier=random();
+ let frame;
+ if(silent){
+  frame=document.createElement('iframe');frame.hidden=true;document.body.append(frame);
+ }
+ const popup=silent?frame.contentWindow:window.open('about:blank','Page_'+state,'popup,width=520,height=740');
  if(!popup)throw Error((logout?'Signed out of Page. ':'')+'Allow pop-ups to finish with Keycloak.');
  return new Promise((resolve,reject)=>{
   function finish(error){
    clearInterval(timer);
    removeEventListener('message',receive);
    pending=null;
-   if(!popup.closed)popup.close();
+   if(frame)frame.remove();else if(!popup.closed)popup.close();
    if(error)reject(error);
   }
   function receive(event){
@@ -60,7 +66,7 @@ function authorize(action){
    if(!data.code)return reject(Error('No sign-in code received.'));
    exchange({grant_type:'authorization_code',redirect_uri:callback,code:data.code,code_verifier:verifier},epoch).then(()=>resolve({}),reject);
   }
-  const end=Date.now()+600000;
+  const end=Date.now()+(silent?5500:600000);
   const timer=setInterval(()=>{if(popup.closed||Date.now()>end)finish(Error('Account window closed or expired.'));},600);
   pending={cancel:()=>finish(Error('Account action cancelled.'))};
   addEventListener('message',receive);
@@ -75,7 +81,7 @@ function authorize(action){
    crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)).then(bytes=>{
     if(epoch!==generation)return;
     popup.location.replace(oidc+(action==='register'?'registrations':'auth')+'?'+new URLSearchParams({
-     client_id:clientId,redirect_uri:callback,response_type:'code',scope:'openid',state,
+     client_id:clientId,redirect_uri:callback,response_type:'code',scope:'openid',state,...(silent?{prompt:'none'}:{}),
      code_challenge:encode(new Uint8Array(bytes)),code_challenge_method:'S256'}));
    }).catch(finish);
   }
@@ -120,7 +126,8 @@ function choose(){
 async function run(action,data){
  switch(action){
   case 'state':return {};
-  case 'login':case 'register':case 'logout':return authorize(action);
+  case 'register':return registrationChoice();
+  case 'login':case 'logout':return authorize(action);
   case 'profile':return {profile:await client.profile()};
   case 'saveProfile':return saveProfile(data);
   case 'photo':return choose();
@@ -146,4 +153,39 @@ if(location.origin==='https://1age.world'){
   }
  });
  addEventListener('pagehide',clear);
+}
+
+export {getAccessToken,client,saveProfile};
+function registrationChoice(){
+ return new Promise((resolve,reject)=>{
+  const d=document.createElement('dialog');
+  d.style.cssText='background:#020806;color:white;border:1px solid #1bfd9c;border-radius:24px;padding:24px;font:16px/1.5 system-ui;width:min(90vw,390px)';
+  const heading=document.createElement('strong');
+  heading.textContent='Create your 1AGE account';
+  d.append(heading);
+  for(const [action,text] of [['free','1AGE Page · Free'],['plus','1AGE Plus · Optional membership'],['cancel','Cancel']]){
+   const b=document.createElement('button');
+   b.style.cssText='font:inherit;display:block;color:#1bfd9c;width:100%;border:1px solid #1bfd9c;border-radius:24px;background:black;margin-top:12px;padding:10px';
+   b.textContent=text;d.append(b);
+   b.onclick=()=>{
+    if(action==='cancel'){d.close();return;}
+    d.remove();
+    if(action==='plus'){
+     fetch(apiOrigin+'/api/plus/metric',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'page_plus',source:'page'}),credentials:'omit'}).catch(()=>{});
+     window.open('https://1age.plus/?src=page#join','_blank','noopener');
+     resolve({});return;
+    }
+    authorize('register').then(resolve,reject);
+   };
+  }
+  const detail=document.createElement('p');
+  detail.textContent='Page includes profile and character tools. Membership is optional. Payments are currently closed.';
+  d.insertBefore(detail,d.lastChild);
+  fetch(apiOrigin+'/api/plus/offer',{credentials:'omit'}).then(r=>r.json()).then(({offer:o})=>{
+   const sale=o.code==='christmas'&&o.months===12&&o.cents===333;
+   detail.textContent='Page includes profile and character tools. '+(sale?'Plus costs $3.33 for the first year through Jan 31, 2027 at 11:59 PM Pacific. Save $36.63 against twelve monthly payments. Then ':'Plus costs ')+'$3.33 monthly with approval each time. Payments are closed. Create Page for free either way.';
+  }).catch(()=>{});
+  d.onclose=()=>{d.remove();reject(Error('Registration cancelled.'));};
+  document.body.append(d);d.showModal();
+ });
 }
