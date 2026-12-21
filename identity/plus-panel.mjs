@@ -52,6 +52,56 @@ function signedOut(){
 function field(box,label,type='text'){
  const l=add('label',label,box);const i=add('input','',l);i.type=type;return i;
 }
+function paymentOptions(m){
+ const settings=add('fieldset');
+ settings.style.cssText='border:1px solid #324039;border-radius:12px;min-width:0;margin:12px 0';
+ add('legend',m.active?'Payment settings':'Payment options',settings);
+ function option(type,text,checked,disabled=false){
+  const label=add('label','',settings);
+  label.style.cssText='display:block;padding:8px 0';
+  const input=add('input','',label);
+  input.style.cssText='display:inline-block;width:18px;height:18px;min-height:0;vertical-align:middle;padding:0;accent-color:#1bfd9c';
+  input.type=type;input.checked=checked;input.disabled=disabled;
+  if(type==='radio')input.name='payment-method';
+  label.append(text);
+  return input;
+ }
+ option('radio','Manual Pay — Approve each monthly payment.',true);
+ option('radio','AutoPay — Unavailable. One authorization for recurring Solana payments.',false,true);
+ add('p','Same price and benefits. No payment means no renewal or debt.',settings);
+ const reminders=option('checkbox','Show renewal reminders in Plus',m.reminders!==false);
+ reminders.onchange=async()=>{
+  reminders.disabled=true;
+  try{await call('preferences',{method:'manual',reminders:reminders.checked});await show();}
+  catch{reminders.checked=!reminders.checked;error.textContent='Could not save reminders. Try again.';}
+  finally{reminders.disabled=false;}
+ };
+ const paid=m.active||m.orders.find(o=>o.state==='paid');
+ if(!paid||!m.reminders)return;
+ const due=Date.parse(paid.valid_until);
+ if(!Number.isFinite(due))return;
+ const notice=add('p','',settings);
+ notice.setAttribute('role','status');
+ function remind(){
+  if(!notice.isConnected)return;
+  const left=due-Date.now();
+  if(left<=0){notice.textContent='Membership expired. Renew manually when ready. No balance is owed.';return;}
+  if(left<=3*86400000)notice.textContent='Manual renewal due '+date(due)+'. Approve payment after expiry to continue.';
+  setTimeout(remind,Math.min(left,86400000,left>3*86400000?left-3*86400000:left));
+ }
+ remind();
+ if(due<=Date.now())return;
+ button('Add calendar reminder',()=>{
+  const stamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  const event=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//1AGE//Plus//EN','BEGIN:VEVENT',
+   'UID:plus-'+due+'@1age.plus','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(due),
+   'SUMMARY:Renew 1AGE Plus manually','URL:https://1age.plus/','BEGIN:VALARM','TRIGGER:PT0S',
+   'ACTION:DISPLAY','DESCRIPTION:1AGE Plus renewal','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([event],{type:'text/calendar;charset=utf-8'}));
+  a.download='plus-renewal.ics';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ },settings);
+}
 async function show(){
  const profile=await client.profile();
  root.replaceChildren();
@@ -82,7 +132,9 @@ async function show(){
  }
  add('h2',m.active?'Plus active':m.orders.some(o=>o.state==='paid')?'Membership expired':'No active membership');
  if(m.active)add('p',(m.active.months===12?'Annual':'Monthly')+' · '+date(m.active.activated)+' – '+date(m.active.valid_until));
- add('p','Renewals cost $3.33 monthly and require your wallet approval.');
+ if(!standalonePage)paymentOptions(m);
+ if(m.offer?.code==='christmas'&&m.offer.remaining)add('p','$1.11/month for '+m.offer.remaining+(m.offer.remaining===1?' more month':' months')+', then $3.33/month. Approve each payment.');
+ else add('p','Renewals cost $3.33 monthly and require your wallet approval.');
  if(!m.active){
   const terms=m.offer;
   const pending=m.orders.find(o=>o.state==='pending');
@@ -101,7 +153,7 @@ async function show(){
     const box=add('section');
     add('p',money(plan.cents)+' · '+plan.months+' months. Requires separate approval in Phantom or a compatible wallet.',box);
     button('Generate Devnet request',async()=>{
-     const o=await call('order',{code:plan.code,cents:plan.cents,months:plan.months,approve:true});
+     const o=await call('order',{code:plan.code,cents:plan.cents,months:plan.months,method:'manual',approve:true});
      box.replaceChildren();
      const img=add('img','',box);img.alt='Solana Pay Devnet QR';img.src=o.qr;
      add('p','Expires '+date(o.expires),box);

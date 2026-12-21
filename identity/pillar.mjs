@@ -182,8 +182,8 @@ function registrationChoice(){
   detail.textContent='Page includes profile and character tools. Membership is optional. Payments are currently closed.';
   d.insertBefore(detail,d.lastChild);
   fetch(apiOrigin+'/api/plus/offer',{credentials:'omit'}).then(r=>r.json()).then(({offer:o})=>{
-   const sale=o.code==='christmas'&&o.months===12&&o.cents===333;
-   detail.textContent='Page includes profile and character tools. '+(sale?'Plus costs $3.33 for the first year through Jan 31, 2027 at 11:59 PM Pacific. Save $36.63 against twelve monthly payments. Then ':'Plus costs ')+'$3.33 monthly with approval each time. Payments are closed. Create Page for free either way.';
+   const sale=o.code==='christmas'&&o.months===1&&o.cents===111;
+   detail.textContent='Page includes profile and character tools. '+(sale?'Plus costs $1.11 per month for the first 3 months through Jan 31, 2027 at 11:59 PM Pacific. Save $6.66 against three monthly payments. Then ':'Plus costs ')+'$3.33 monthly with approval each time. Payments are closed. Create Page for free either way.';
   }).catch(()=>{});
   d.onclose=()=>{d.remove();reject(Error('Registration cancelled.'));};
   document.body.append(d);d.showModal();
