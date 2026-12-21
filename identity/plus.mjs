@@ -92,7 +92,7 @@ export function plusRoutes(pool,identity,env=process.env){
  }));
  r.post('/admin/campaign',wrap(async(req,res)=>{
   const v=req.body;
-  if(!code(v?.code)||v.code==='christmas'||![1,12].includes(v.months)||!Number.isInteger(v.cents)||v.cents<1||v.cents>333||!(Date.parse(v.ends)>Date.parse(v.starts))||typeof v.public!=='boolean')return res.sendStatus(400);
+  if(!code(v?.code)||v.code==='christmas'||![1,3,12].includes(v.months)||!Number.isInteger(v.cents)||v.cents<1||v.cents>333||!(Date.parse(v.ends)>Date.parse(v.starts))||typeof v.public!=='boolean')return res.sendStatus(400);
   await pool.query(`WITH saved AS (INSERT INTO plus_campaigns(code,cents,months,starts,ends,public) VALUES($1,$2,$3,$4,$5,$6)
    ON CONFLICT(code) DO UPDATE SET cents=$2,months=$3,starts=$4,ends=$5,public=$6 RETURNING code)
    INSERT INTO plus_admin_log SELECT $7,'configured '||code,now() FROM saved`,[v.code,v.cents,v.months,v.starts,v.ends,v.public,req.profile.id]);
