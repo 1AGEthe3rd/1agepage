@@ -1,4 +1,4 @@
-import {installSettings} from './payment-settings.mjs';
+import {installSettings,approvedConfig} from './payment-settings.mjs';
 import {Router} from 'express';
 import {closed,offer,entitled,provider,createOrder,reconcile,request} from './plus-service.mjs';
 const wrap=fn=>async(req,res,next)=>{try{await fn(req,res,next);}catch{res.status(503).json({error:'Plus temporarily unavailable'});}};
@@ -24,7 +24,9 @@ export function plusRoutes(pool,identity,env=process.env){
   if(v&&/^https:\/\//.test(v))urls[key]=v;
  }
  const info={network,enabled:config.enabled,merchant:env.PLUS_MERCHANT_DISPLAY||null,urls};
- r.get('/offer',wrap(async(req,res)=>res.json({...info,offer:await offer(pool,null,network)})));
+ const liveConfig=()=>network==='devnet'?Promise.resolve(config):approvedConfig(pool,env,id(env.PLUS_FOUNDER_PROFILE_ID)?env.PLUS_FOUNDER_PROFILE_ID.toLowerCase():null);
+ const publicInfo=async()=>{const c=await liveConfig();return {...info,enabled:c.enabled,merchant:c.merchant||info.merchant,urls:c.urls||urls};};
+ r.get('/offer',wrap(async(req,res)=>res.json({...await publicInfo(),offer:await offer(pool,null,network)})));
  r.post('/metric',wrap(async(req,res)=>{
   const {event,source}=req.body||{};
   if(!['visit','plus_menu','plus_view','checkout_start','page_plus','share'].includes(event))return res.sendStatus(400);
@@ -68,10 +70,11 @@ export function plusRoutes(pool,identity,env=process.env){
   const active=orders.find(o=>entitled(o));
   const prefs=await pool.query('SELECT enabled FROM plus_reminders WHERE profile=$1 AND network=$2',[owner,network]);
   const reminders=prefs.rows[0]?.enabled??true;
-  res.json({...info,method:'manual',reminders,handle,profileId:owner,founder:owner===founder,admin:await admin(owner),active:active||null,orders,
+  res.json({...await publicInfo(),method:'manual',reminders,handle,profileId:owner,founder:owner===founder,admin:await admin(owner),active:active||null,orders,
    offer:await offer(pool,owner,network,code(req.query.code))});
  }));
  r.post('/order',wrap(async(req,res)=>{
+  const config=await liveConfig();
   if(!config.enabled)return res.status(403).json({error:'Payments disabled'});
   if((req.body?.method??'manual')!=='manual'||req.body?.approve!==true)return res.sendStatus(400);
   const sdk=await provider(config);
@@ -81,6 +84,7 @@ export function plusRoutes(pool,identity,env=process.env){
   res.json({id:o.id,expires:o.expires_at,...await sdk.walletRequest(request(o))});
  }));
  async function check(req,res,admin){
+  const config=await liveConfig();
   if(!config.enabled||!id(req.body?.id))return res.sendStatus(403);
   const {rows:[o]}=await pool.query('SELECT * FROM plus_orders WHERE id=$1 AND network=$2 AND (profile=$3 OR $4)',[req.body.id,network,req.profile.id,admin]);
   if(!o)return res.sendStatus(404);
