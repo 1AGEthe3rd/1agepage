@@ -212,7 +212,7 @@ async function payments(box,body){
  add('p','Use public addresses only. Never enter a private key or recovery phrase.',box);
  const fields={},s=data.settings;
  let dirty=false;
- const mark=()=>{dirty=true;verify.disabled=request.disabled=true;status.textContent='Save changes before verification.';};
+ const mark=()=>{dirty=true;request.disabled=true;status.textContent='Save changes before verification.';};
  for(const [key,title] of Object.entries({wallet:'Plus revenue wallet · Solana public address',merchant:'Registered merchant name',support:'Support email or HTTPS address',terms:'Terms URL',privacy:'Privacy URL',refunds:'Refund policy URL',admins:'Studio administrators · Page profile IDs, comma separated'})){
   const input=fields[key]=field(box,title);
   input.value=key==='admins'?(s.admins||[]).join(', '):s[key]||'';
@@ -225,7 +225,8 @@ async function payments(box,body){
  }
  const status=add('p','',box);status.role='status';
  const update=async(action,extra={})=>{
-  try{await payments(box,{action,revision:data.revision,...extra});box.scrollIntoView();}
+  status.textContent=action==='verify'?'Verifying Mainnet wallets…':'Saving configuration…';
+  try{await payments(box,{action,revision:data.revision,...extra});const feedback=add('p',action==='verify'?'Verification request completed. Review readiness above.':'Configuration updated.',box);feedback.role='status';feedback.scrollIntoView({block:'nearest'});}
   catch(e){status.textContent=e.message;status.scrollIntoView({block:'nearest'});}
  };
  button('Save configuration',()=>{
@@ -234,7 +235,7 @@ async function payments(box,body){
   if(JSON.stringify(settings.admins)!==JSON.stringify(s.admins||[])&&!window.confirm('Replace delegated administrators with these Page IDs? '+(settings.admins.join(', ')||'None')))return;
   return update('save',{settings});
  },box,true);
- button('Verify Mainnet wallets',()=>!dirty&&update('verify'),box);
+ button('Verify Mainnet wallets',()=>{if(dirty){status.textContent='Save changes before verification.';status.scrollIntoView({block:'nearest'});return;}return update('verify');},box);
  const verify=box.lastElementChild;verify.disabled=!s.wallet;
  add('p',data.requested?'Activation review requested. Payments remain disabled.':'A review request never enables charges.',box);
  button('Request activation review',()=>{
