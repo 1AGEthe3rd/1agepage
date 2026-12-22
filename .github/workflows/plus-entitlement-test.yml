@@ -17,4 +17,4 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node --check plus.mjs
-      - run: node --test plus-entitlement.test.mjs
+      - run: node --test plus-entitlement.test.mjs plus-mainnet.test.mjs
