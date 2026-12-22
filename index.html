@@ -18,6 +18,67 @@
 const query = new URLSearchParams(location.search);
 if (['/', '/index.html'].includes(location.pathname) && !location.hash &&
     (!location.search || ['lobby','page'].includes(query.get('entry')))) {
+  const gate=document.createElement('main');
+  gate.id='page-gate';
+  gate.innerHTML=`<section>
+    <img src="/shared/1age-logo.svg" width="72" height="72" alt="1AGE">
+    <h1>PAGE</h1>
+    <button data-action="login">Sign In</button>
+    <button data-action="register">Create Account</button>
+    <p role="status" aria-live="polite">Checking your session…</p>
+  </section>`;
+  const style=document.createElement('style');
+  style.textContent=`
+    #page-gate{position:fixed;inset:0;overflow:auto;display:grid;place-items:center;background:#000;color:white;text-align:center;padding:14px}
+    #page-gate section{width:min(100%,340px)}
+    #page-gate img{display:block;margin:auto}
+    #page-gate h1{font:bold 24px system-ui;color:#1bfd9c;margin:4px 0 22px}
+    #page-gate button,#page-out{border:1px solid #1bfd9c;border-radius:32px;color:white;background:black;padding:12px 18px;font:bold 16px system-ui}
+    #page-gate button{width:100%;margin:5px 0;min-height:48px}
+    #page-gate [data-action=login]{color:black;background:#1bfd9c}
+    #page-gate p{min-height:22px;margin:8px 0;font:14px/1.4 system-ui}
+    #page-out{position:fixed;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));font-size:13px;z-index:3}
+    @media(max-height:420px){#page-gate img{width:44px;height:44px}#page-gate h1{font-size:19px;margin-bottom:6px}}
+  `;
+  document.head.append(style);
+  document.body.replaceChildren(gate);
+  const status=gate.querySelector('p');
+  for(const button of gate.querySelectorAll("button"))button.disabled=true;
+  const out=document.createElement('button');
+  out.id='page-out';out.textContent='Sign Out';
+  let attempt=0;
+  try {
+    const {authorize,client,getAccessToken}=await import('/identity/pillar.mjs');
+    async function enter(action){
+      const current=++attempt;
+      status.textContent=action==='register'?'Complete registration and check your email.':'Checking your session…';
+      try{
+        await authorize(action);
+        if(current!==attempt)return;
+        await client.profile();
+        if(current!==attempt)return;
+        admit();
+      }catch{
+        if(current===attempt)status.textContent=action==='silent'?'':'Sign-in incomplete. Try again or check your verification email.';
+      }
+    }
+    for(const button of gate.querySelectorAll("button")){button.disabled=false;button.onclick=()=>enter(button.dataset.action);}
+    out.onclick=async()=>{
+      ++attempt;
+      document.body.replaceChildren(gate);
+      status.textContent='Signing out…';
+      try{await authorize('logout');status.textContent='Signed out.';}
+      catch{status.textContent='Page closed. Complete sign-out in the account window.';}
+    };
+    document.addEventListener('visibilitychange',async()=>{
+      if(document.hidden||!out.isConnected)return;
+      const current=attempt;
+      try{await getAccessToken();}catch{if(current===attempt){document.body.replaceChildren(gate);enter('silent');}}
+    });
+    window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+    enter('silent');
+  }catch{status.textContent='Account service unavailable. Reload to retry.';}
+  function admit(){
   const lobby = document.createElement('iframe');
   lobby.title = '1AGE Page lobby';
   lobby.style.cssText = 'display:block;width:100%;height:100%;border:0;background:black';
@@ -25,8 +86,9 @@ if (['/', '/index.html'].includes(location.pathname) && !location.hash &&
   const destination = new URL('https://1age.world/?entry=page');
   if (['profile','character'].includes(query.get('utility'))) destination.searchParams.set('utility',query.get('utility'));
   lobby.src = destination.href;
-  document.body.replaceChildren(lobby);
+  document.body.replaceChildren(lobby,out);
   lobby.focus();
+  }
 } else {
   import('./page.mjs');
 }
