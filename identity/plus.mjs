@@ -52,6 +52,14 @@ export function plusRoutes(pool,identity,env=process.env){
    ON CONFLICT(profile,network) DO UPDATE SET enabled=excluded.enabled`,[req.profile.id,network,reminders]);
   res.json({method,reminders});
  }));
+ // Read-only production entitlement; never expose order or administrative details.
+ r.get('/entitlement',wrap(async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const {rows:[active]}=await pool.query(
+   "SELECT valid_until FROM plus_orders WHERE profile=$1 AND network='mainnet-beta' AND state='paid' AND activated<=now() AND valid_until>now() ORDER BY valid_until DESC LIMIT 1",
+   [req.profile.id]);
+  res.json({active:!!active,validUntil:active?.valid_until??null});
+ }));
  r.get('/me',wrap(async(req,res)=>{
   const {id:owner,handle}=req.profile;
   const orders=(await pool.query(`SELECT id,months,cents,campaign,created_at,activated,valid_until,expires_at,signature,
