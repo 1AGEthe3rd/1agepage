@@ -88,3 +88,17 @@ export function installSettings(r,pool,wrap,network,founder,defaults,limit){
  }));
  return async id=>id===founder||!!(await read()).settings.admins?.includes(id);
 }
+
+ // Explicit deployment approval must match the founder-reviewed configuration revision.
+ export async function approvedConfig(pool,env,founder,verifyWallet=verify){
+  const disabled={network:'mainnet-beta',enabled:false};
+  if(env.PLUS_MAINNET_ENABLED!=='true'||!founder||!/^\d+$/.test(env.PLUS_APPROVED_REVISION||''))return disabled;
+  const {rows:[row]}=await pool.query("SELECT * FROM plus_payment_settings WHERE network='mainnet-beta'");
+  if(!row||String(row.revision)!==env.PLUS_APPROVED_REVISION||row.requested_by!==founder||!row.requested_at||!Object.values(readiness(row)).every(Boolean))return disabled;
+  try{
+   validate(row.settings,founder);
+   const ata=await verifyWallet(row.settings.wallet);
+   if(ata!==env.PLUS_APPROVED_ATA||row.settings.wallet!==env.PLUS_APPROVED_WALLET)return disabled;
+   return {network:'mainnet-beta',enabled:true,commercialApproved:true,treasury:row.settings.wallet,ata,merchant:row.settings.merchant,urls:Object.fromEntries(['terms','privacy','refunds','support'].map(k=>[k,row.settings[k]]))};
+  }catch{return disabled;}
+ }
