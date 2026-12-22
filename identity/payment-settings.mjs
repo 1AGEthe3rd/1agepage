@@ -29,13 +29,17 @@ export function validate(s,founder){
 }
 export async function verify(wallet,call=rpc){
  const treasury=solanaPay({treasury:cash,ata:cashAta,label:'1AGE Cash'});
- await treasury.checkNetwork('USDC',call);
- const {value}=await call('getAccountInfo',[wallet,{encoding:'base64',commitment:'finalized'}]);
- if(value?.owner!==system||value.executable||value.space!==0)throw Error();
- const accounts=await call('getTokenAccountsByOwner',[wallet,{mint},{encoding:'jsonParsed',commitment:'finalized'}]);
- if(accounts.value.length!==1)throw Error();
+ const step=async(message,fn)=>{try{return await fn();}catch{throw new Error(message);}};
+ const read=(method,params)=>step('Mainnet RPC request failed. Retry later.',()=>call(method,params));
+ if(await read('getGenesisHash',[])!=='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')throw Error('Mainnet network verification failed.');
+ await step('Cash treasury USDC verification failed.',()=>treasury.checkNetwork('USDC',call));
+ const {value}=await read('getAccountInfo',[wallet,{encoding:'base64',commitment:'finalized'}]);
+ if(value?.owner!==system||value.executable||value.space!==0)throw Error('Plus revenue wallet is not an initialized system account.');
+ const accounts=await read('getTokenAccountsByOwner',[wallet,{mint},{encoding:'jsonParsed',commitment:'finalized'}]);
+ if(accounts.value.length===0)throw Error('Plus revenue wallet has no USDC token account.');
+ if(accounts.value.length!==1)throw Error('Plus revenue wallet has multiple USDC token accounts; review required.');
  const ata=accounts.value[0].pubkey;
- await solanaPay({treasury:wallet,ata,label:'1AGE Plus'}).checkNetwork('USDC',call);
+ await step('Plus revenue wallet USDC verification failed.',()=>solanaPay({treasury:wallet,ata,label:'1AGE Plus'}).checkNetwork('USDC',call));
 }
 export function readiness(row){
  const s=row.settings;
@@ -66,7 +70,7 @@ export function installSettings(r,pool,wrap,network,founder,defaults,limit){
   }
   if(action==='verify'){
    if(!row.settings.wallet||limit('wallet:'+founder,4))return res.status(400).json({error:'Save a public wallet first or retry in a minute.'});
-   try{await verify(row.settings.wallet);}catch{return res.status(422).json({error:'Verification failed. Check Mainnet RPC, the system wallet and both USDC accounts.'});}
+   try{await verify(row.settings.wallet);}catch(e){return res.status(422).json({error:e.message});}
   }
   if(action==='request'&&(confirm!=='REQUEST REVIEW'||!Object.values(readiness(row)).every(Boolean)))
    return res.status(409).json({error:'Complete all checks and confirm the review request.'});
