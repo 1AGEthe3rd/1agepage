@@ -173,7 +173,12 @@ async function show(){
      box.replaceChildren();
      const img=add('img','',box);img.alt=live?'Solana Pay Mainnet QR':'Solana Pay Devnet QR';img.src=o.qr;
      add('p','Expires '+date(o.expires),box);
-     if(o.uri.startsWith('solana:'))link('Open wallet',o.uri,box);
+     if(o.uri.startsWith('solana:')){
+      const checkout='https://1age.page/identity/plus.html?v=payments4';
+      link('Open Plus in Phantom browser','https://phantom.app/ul/browse/'+encodeURIComponent(checkout)+'?ref='+encodeURIComponent('https://1age.page'),box);
+      add('p','On another device, scan this QR with a compatible Solana Pay wallet. On this phone, open Plus in Phantom, sign in and resume your pending payment. The generic wallet link may open a different installed wallet.',box);
+      link('Open compatible Solana Pay wallet',o.uri,box);
+     }
      button('Check payment',async()=>{await call('check',{id:o.id});await show();},box);
     },box,true);
    },root,true);
@@ -238,14 +243,14 @@ async function payments(box,body){
  },box,true);
  button('Verify Mainnet wallets',()=>!dirty&&update('verify'),box);
  const verify=box.lastElementChild;verify.disabled=!s.wallet;
- add('p',data.requested?'Activation review requested. Payments remain disabled.':'A review request never enables charges.',box);
+ add('p',data.enabled?'Live payments enabled.':data.requested?'Activation review requested. Payments remain disabled.':'A review request never enables charges.',box);
  button('Request activation review',()=>{
   if(!dirty&&window.confirm('Submit this saved configuration for review?'))return update('request',{confirm:'REQUEST REVIEW'});
  },box);
  const request=box.lastElementChild;
  request.disabled=data.requested||!Object.values(data.checks).every(Boolean);
  if(data.requested)button('Withdraw request',()=>update('revoke'),box);
- button('Enable live payments · Blocked',()=>{},box);box.lastElementChild.disabled=true;
+ if(!data.enabled){button('Enable live payments · Blocked',()=>{},box);box.lastElementChild.disabled=true;}
 }
 function admin(founder){
  const box=add('details');add('summary','Studio administration',box);
