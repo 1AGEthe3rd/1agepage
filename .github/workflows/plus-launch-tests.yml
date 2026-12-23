@@ -1,0 +1,25 @@
+name: Plus launch tests
+on:
+  push:
+    branches: ['draft/plus-entitlement-001']
+  pull_request:
+    paths:
+      - 'identity/**'
+      - '.github/workflows/plus-launch-tests.yml'
+permissions:
+  contents: read
+jobs:
+  plus-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: identity
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node --check payment-settings.mjs && node --check plus-service.mjs && node --check plus.mjs
+      - run: node --test plus-launch-reconciliation.test.mjs
