@@ -1,4 +1,5 @@
 import bs58 from 'bs58';
+import {PublicKey} from '@solana/web3.js';
 import {rpc,solanaPay,mint,system,token} from './provider.mjs';
 
 // Public destinations pinned to Cash server/solana.mjs. Never accept overrides from the browser.
@@ -27,6 +28,10 @@ export function validate(s,founder){
   }
  }
 }
+export function canonicalUsdcAta(wallet){
+ const program=new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+ return PublicKey.findProgramAddressSync([new PublicKey(wallet).toBuffer(),new PublicKey(token).toBuffer(),new PublicKey(mint).toBuffer()],program)[0].toBase58();
+}
 export async function verify(wallet,call=rpc){
  const step=async(message,fn)=>{try{return await fn();}catch{throw new Error(message);}};
  const read=(method,params)=>step('Mainnet RPC request failed. Retry later.',()=>call(method,params));
@@ -37,6 +42,7 @@ export async function verify(wallet,call=rpc){
  if(accounts.value.length===0)throw Error('Plus revenue wallet has no USDC token account.');
  if(accounts.value.length!==1)throw Error('Plus revenue wallet has multiple USDC token accounts; review required.');
  const ata=accounts.value[0].pubkey;
+ if(ata!==canonicalUsdcAta(wallet))throw Error('Plus receiving account is not the canonical USDC associated token account.');
  if(ata===cashAta)throw Error('Plus receiving account must be separate from Cash.');
  await step('Plus revenue wallet USDC verification failed.',()=>solanaPay({treasury:wallet,ata,label:'1AGE Plus'}).checkNetwork('USDC',call));
  return ata;
