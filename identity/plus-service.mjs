@@ -9,6 +9,9 @@ export function checkoutAllowed(config){
 }
 export async function provider(config){
  if(!checkoutAllowed(config))throw Error('Payments disabled');
+ return settlementProvider(config);
+}
+export async function settlementProvider(config){
  if(config.network==='mainnet-beta')return {...shared.solanaPay({...config,label:'1AGE Plus'}),rpc:shared.rpc};
  if(config.network!=='devnet')throw Error('Unknown network');
  const sdk=await import('./provider-devnet.mjs');
@@ -60,7 +63,7 @@ export async function createOrder(pool,profile,config,selection){
 }
 export const request=o=>({...o,units:String(o.cents*10000),asset:'USDC'});
 export async function reconcile(pool,order,config,sdk){
- if(!checkoutAllowed(config)||order.network!==config.network||order.treasury!==config.treasury||order.ata!==config.ata)throw Error('Payment configuration changed');
+ if(!['mainnet-beta','devnet'].includes(config.network)||order.network!==config.network||order.treasury!==config.treasury||order.ata!==config.ata)throw Error('Payment configuration changed');
  await sdk.checkNetwork('USDC');
  let before;
  do{
