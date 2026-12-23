@@ -21,3 +21,23 @@ test('existing order settlement does not require checkout approval',async()=>{
 test('settlement provider rejects unsupported networks',async()=>{
  await assert.rejects(settlementProvider({...config,network:'unknown'}),/Unknown network/);
 });
+
+import {canonicalUsdcAta,verify} from './payment-settings.mjs';
+import {mint,token,system} from './provider.mjs';
+const wallet='BoDvUn2g16SNC57ikxSwpMHEVpmL4WWqDxLx7c2d7Hmb';
+const canonical=canonicalUsdcAta(wallet);
+function walletRpc(ata){
+ return async method=>{
+  if(method==='getGenesisHash')return '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+  if(method==='getAccountInfo')return {value:{owner:system,executable:false,space:0}};
+  if(method==='getTokenAccountsByOwner')return {value:[{pubkey:ata}]};
+  if(method==='getMultipleAccounts')return {value:[{owner:token,data:{parsed:{info:{decimals:6,isInitialized:true}}}},{owner:token,data:{parsed:{info:{state:'initialized',mint,owner:wallet}}}}]};
+  throw Error('Unexpected RPC method');
+ };
+}
+test('Plus rejects noncanonical USDC token account even with correct owner and mint',async()=>{
+ await assert.rejects(verify(wallet,walletRpc(wallet)),/not the canonical/);
+});
+test('Plus accepts canonical initialized USDC account',async()=>{
+ assert.equal(await verify(wallet,walletRpc(canonical)),canonical);
+});
