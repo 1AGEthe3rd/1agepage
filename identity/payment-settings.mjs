@@ -61,7 +61,7 @@ export function installSettings(r,pool,wrap,network,founder,defaults,limit){
   const config=network==='mainnet-beta'?await approvedConfig(pool,process.env,founder):{enabled:false};
   const blockers=Object.entries(checks).filter(([,ok])=>!ok).map(([label])=>label);
   if(network==='devnet')blockers.push('Devnet only');
-  else if(!config.enabled && blockers.length===0)blockers.push(row.requested_by?'Mainnet deployment approval or wallet verification pending':'Founder review request required');
+  else if(!config.enabled && blockers.length===0)blockers.push(row.requested_by?(config.reason||'Mainnet deployment approval or wallet verification pending'):'Founder review request required');
   return {network,revision:row.revision,cash,settings:{...defaults,...row.settings},checks,requested:!!row.requested_by,enabled:config.enabled,blockers};
  };
  const path='/admin/payments';
@@ -102,13 +102,16 @@ export function installSettings(r,pool,wrap,network,founder,defaults,limit){
  // Explicit deployment approval must match the founder-reviewed configuration revision.
  export async function approvedConfig(pool,env,founder,verifyWallet=verify){
   const disabled={network:'mainnet-beta',enabled:false};
-  if(env.PLUS_MAINNET_ENABLED!=='true'||!founder||!/^\d+$/.test(env.PLUS_APPROVED_REVISION||''))return disabled;
+  if(env.PLUS_MAINNET_ENABLED!=='true')return {...disabled,reason:'Mainnet activation flag is not enabled'};
+  if(!founder||!/^\d+$/.test(env.PLUS_APPROVED_REVISION||''))return {...disabled,reason:'Founder or deployment revision missing'};
   const {rows:[row]}=await pool.query("SELECT * FROM plus_payment_settings WHERE network='mainnet-beta'");
-  if(!row||String(row.revision)!==env.PLUS_APPROVED_REVISION||row.requested_by!==founder||!row.requested_at||!Object.values(readiness(row)).every(Boolean))return disabled;
+  if(!row||String(row.revision)!==env.PLUS_APPROVED_REVISION)return {...disabled,reason:'Approved revision does not match current settings'};
+  if(row.requested_by!==founder||!row.requested_at)return {...disabled,reason:'Founder review authorization mismatch'};
+  if(!Object.values(readiness(row)).every(Boolean))return {...disabled,reason:'Readiness checks incomplete or expired'};
   try{
    validate(row.settings,founder);
    const ata=await verifyWallet(row.settings.wallet);
-   if(ata!==env.PLUS_APPROVED_ATA||row.settings.wallet!==env.PLUS_APPROVED_WALLET)return disabled;
+   if(ata!==env.PLUS_APPROVED_ATA||row.settings.wallet!==env.PLUS_APPROVED_WALLET)return {...disabled,reason:'Approved revenue wallet or canonical USDC account mismatch'};
    return {network:'mainnet-beta',enabled:true,commercialApproved:true,treasury:row.settings.wallet,ata,merchant:row.settings.merchant,urls:Object.fromEntries(['terms','privacy','refunds','support'].map(k=>[k,row.settings[k]]))};
-  }catch{return disabled;}
+  }catch(e){return {...disabled,reason:/^(Mainnet |Plus revenue wallet |Plus receiving account )/.test(e.message)?e.message:'Payment configuration validation failed'};}
  }
