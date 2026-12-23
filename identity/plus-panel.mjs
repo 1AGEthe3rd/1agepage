@@ -161,16 +161,17 @@ async function show(){
    button('Apply',async()=>{code=discount.value.trim().toLowerCase();await show();if(code&&code!==root.dataset.applied)error.textContent='Code unavailable.';},details);
    root.dataset.applied=terms.code||'';
   }
-  if(m.enabled&&m.network==='devnet'){
-   add('p','Devnet test only. Use test USDC on Solana. Wallet fees may apply. No real membership or charge.');
-   button(pending?'Resume test payment':'Review test payment',()=>{
+  if(m.enabled&&['devnet','mainnet-beta'].includes(m.network)){
+   const live=m.network==='mainnet-beta';
+   add('p',live?'Pay with USDC on Solana Mainnet. Wallet fees may apply. Each payment requires approval.':'Devnet test only. Use test USDC on Solana. Wallet fees may apply. No real membership or charge.');
+   button(live?(pending?'Resume payment':'Review payment'):(pending?'Resume test payment':'Review test payment'),()=>{
     send({checkout:true});
     const box=add('section');
     add('p',money(plan.cents)+' · '+plan.months+' months. Requires separate approval in Phantom or a compatible wallet.',box);
-    button('Generate Devnet request',async()=>{
+    button(live?'Generate payment request':'Generate Devnet request',async()=>{
      const o=await call('order',{code:plan.code,cents:plan.cents,months:plan.months,method:'manual',approve:true});
      box.replaceChildren();
-     const img=add('img','',box);img.alt='Solana Pay Devnet QR';img.src=o.qr;
+     const img=add('img','',box);img.alt=live?'Solana Pay Mainnet QR':'Solana Pay Devnet QR';img.src=o.qr;
      add('p','Expires '+date(o.expires),box);
      if(o.uri.startsWith('solana:'))link('Open wallet',o.uri,box);
      button('Check payment',async()=>{await call('check',{id:o.id});await show();},box);
