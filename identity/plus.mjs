@@ -1,6 +1,6 @@
 import {installSettings,approvedConfig} from './payment-settings.mjs';
 import {Router} from 'express';
-import {closed,offer,entitled,provider,createOrder,reconcile,request} from './plus-service.mjs';
+import {closed,offer,entitled,provider,settlementProvider,createOrder,reconcile,request} from './plus-service.mjs';
 const wrap=fn=>async(req,res,next)=>{try{await fn(req,res,next);}catch{res.status(503).json({error:'Plus temporarily unavailable'});}};
 const code=v=>typeof v==='string'&&/^[a-z0-9_-]{1,30}$/.test(v)?v:'';
 const id=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
@@ -84,11 +84,11 @@ export function plusRoutes(pool,identity,env=process.env){
   res.json({id:o.id,expires:o.expires_at,...await sdk.walletRequest(request(o))});
  }));
  async function check(req,res,admin){
-  const config=await liveConfig();
-  if(!config.enabled||!id(req.body?.id))return res.sendStatus(403);
+  if(!id(req.body?.id))return res.sendStatus(400);
   const {rows:[o]}=await pool.query('SELECT * FROM plus_orders WHERE id=$1 AND network=$2 AND (profile=$3 OR $4)',[req.body.id,network,req.profile.id,admin]);
   if(!o)return res.sendStatus(404);
-  await reconcile(pool,o,config,await provider(config));
+  const settlement={network:o.network,treasury:o.treasury,ata:o.ata};
+  await reconcile(pool,o,settlement,await settlementProvider(settlement));
   res.sendStatus(204);
  }
  r.post('/check',wrap((req,res)=>check(req,res,false)));
