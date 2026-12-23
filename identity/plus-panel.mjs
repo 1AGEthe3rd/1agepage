@@ -202,7 +202,8 @@ async function payments(box,body){
  const data=await call('admin/payments',body);
  box.replaceChildren();
  add('h2','Founder payments',box);
- add('p','Cash + Plus · '+data.network+' · Live payments disabled',box);
+ add('p','Cash + Plus · '+data.network+' · '+(data.enabled?'Plus live payments enabled':'Live payments disabled'),box);
+ add('p','Configuration revision · '+data.revision+' · '+(data.requested?'Review requested':'Review not requested'),box);
  add('h3','Readiness',box);
  for(const [name,ok] of Object.entries(data.checks)){
   add('p',(ok?'✓ Complete · ':'Missing · ')+name,box).className=ok?'ok':'missing';
