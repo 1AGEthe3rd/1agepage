@@ -4,9 +4,15 @@ import * as shared from './provider.mjs';
 
 export const price=333;
 export const closed={network:'mainnet-beta',enabled:false};
+export function checkoutAllowed(config){
+ return config.enabled===true&&(config.network==='devnet'||(config.network==='mainnet-beta'&&config.commercialApproved===true));
+}
 export async function provider(config){
- if(!config.enabled)throw Error('Payments disabled');
- if(config.network==='mainnet-beta')throw Error('Mainnet awaiting approval');
+ if(!checkoutAllowed(config))throw Error('Payments disabled');
+ return settlementProvider(config);
+}
+export async function settlementProvider(config){
+ if(config.network==='mainnet-beta')return {...shared.solanaPay({...config,label:'1AGE Plus'}),rpc:shared.rpc};
  if(config.network!=='devnet')throw Error('Unknown network');
  const sdk=await import('./provider-devnet.mjs');
  return {...sdk.solanaPay({...config,label:'1AGE Plus • Devnet test'}),rpc:sdk.rpc};
@@ -41,7 +47,7 @@ export async function transact(pool,profile,fn){
  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 export async function createOrder(pool,profile,config,selection){
- if(!config.enabled||config.network!=='devnet')throw Error('Disabled');
+ if(!checkoutAllowed(config))throw Error('Disabled');
  return transact(pool,profile,async db=>{
   const args=[profile,config.network];
   await db.query("UPDATE plus_orders SET state='expired' WHERE profile=$1 AND network=$2 AND state='pending' AND expires_at<=now()",args);
@@ -57,7 +63,7 @@ export async function createOrder(pool,profile,config,selection){
 }
 export const request=o=>({...o,units:String(o.cents*10000),asset:'USDC'});
 export async function reconcile(pool,order,config,sdk){
- if(!config.enabled||order.network!==config.network||order.treasury!==config.treasury||order.ata!==config.ata)throw Error('Payment configuration changed');
+ if(!['mainnet-beta','devnet'].includes(config.network)||order.network!==config.network||order.treasury!==config.treasury||order.ata!==config.ata)throw Error('Payment configuration changed');
  await sdk.checkNetwork('USDC');
  let before;
  do{

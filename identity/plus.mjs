@@ -1,6 +1,6 @@
-import {installSettings} from './payment-settings.mjs';
+import {installSettings,approvedConfig} from './payment-settings.mjs';
 import {Router} from 'express';
-import {closed,offer,entitled,provider,createOrder,reconcile,request} from './plus-service.mjs';
+import {closed,offer,entitled,provider,settlementProvider,createOrder,reconcile,request} from './plus-service.mjs';
 const wrap=fn=>async(req,res,next)=>{try{await fn(req,res,next);}catch{res.status(503).json({error:'Plus temporarily unavailable'});}};
 const code=v=>typeof v==='string'&&/^[a-z0-9_-]{1,30}$/.test(v)?v:'';
 const id=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
@@ -24,7 +24,9 @@ export function plusRoutes(pool,identity,env=process.env){
   if(v&&/^https:\/\//.test(v))urls[key]=v;
  }
  const info={network,enabled:config.enabled,merchant:env.PLUS_MERCHANT_DISPLAY||null,urls};
- r.get('/offer',wrap(async(req,res)=>res.json({...info,offer:await offer(pool,null,network)})));
+ const liveConfig=()=>network==='devnet'?Promise.resolve(config):approvedConfig(pool,env,id(env.PLUS_FOUNDER_PROFILE_ID)?env.PLUS_FOUNDER_PROFILE_ID.toLowerCase():null);
+ const publicInfo=async()=>{const c=await liveConfig();return {...info,enabled:c.enabled,merchant:c.merchant||info.merchant,urls:c.urls||urls};};
+ r.get('/offer',wrap(async(req,res)=>res.json({...await publicInfo(),offer:await offer(pool,null,network)})));
  r.post('/metric',wrap(async(req,res)=>{
   const {event,source}=req.body||{};
   if(!['visit','plus_menu','plus_view','checkout_start','page_plus','share'].includes(event))return res.sendStatus(400);
@@ -52,6 +54,14 @@ export function plusRoutes(pool,identity,env=process.env){
    ON CONFLICT(profile,network) DO UPDATE SET enabled=excluded.enabled`,[req.profile.id,network,reminders]);
   res.json({method,reminders});
  }));
+ // Read-only production entitlement; never expose order or administrative details.
+ r.get('/entitlement',wrap(async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const {rows:[active]}=await pool.query(
+   "SELECT valid_until FROM plus_orders WHERE profile=$1 AND network='mainnet-beta' AND state='paid' AND activated<=now() AND valid_until>now() ORDER BY valid_until DESC LIMIT 1",
+   [req.profile.id]);
+  res.json({active:!!active,validUntil:active?.valid_until??null});
+ }));
  r.get('/me',wrap(async(req,res)=>{
   const {id:owner,handle}=req.profile;
   const orders=(await pool.query(`SELECT id,months,cents,campaign,created_at,activated,valid_until,expires_at,signature,
@@ -60,10 +70,11 @@ export function plusRoutes(pool,identity,env=process.env){
   const active=orders.find(o=>entitled(o));
   const prefs=await pool.query('SELECT enabled FROM plus_reminders WHERE profile=$1 AND network=$2',[owner,network]);
   const reminders=prefs.rows[0]?.enabled??true;
-  res.json({...info,method:'manual',reminders,handle,profileId:owner,founder:owner===founder,admin:await admin(owner),active:active||null,orders,
+  res.json({...await publicInfo(),method:'manual',reminders,handle,profileId:owner,founder:owner===founder,admin:await admin(owner),active:active||null,orders,
    offer:await offer(pool,owner,network,code(req.query.code))});
  }));
  r.post('/order',wrap(async(req,res)=>{
+  const config=await liveConfig();
   if(!config.enabled)return res.status(403).json({error:'Payments disabled'});
   if((req.body?.method??'manual')!=='manual'||req.body?.approve!==true)return res.sendStatus(400);
   const sdk=await provider(config);
@@ -73,10 +84,11 @@ export function plusRoutes(pool,identity,env=process.env){
   res.json({id:o.id,expires:o.expires_at,...await sdk.walletRequest(request(o))});
  }));
  async function check(req,res,admin){
-  if(!config.enabled||!id(req.body?.id))return res.sendStatus(403);
+  if(!id(req.body?.id))return res.sendStatus(400);
   const {rows:[o]}=await pool.query('SELECT * FROM plus_orders WHERE id=$1 AND network=$2 AND (profile=$3 OR $4)',[req.body.id,network,req.profile.id,admin]);
   if(!o)return res.sendStatus(404);
-  await reconcile(pool,o,config,await provider(config));
+  const settlement={network:o.network,treasury:o.treasury,ata:o.ata};
+  await reconcile(pool,o,settlement,await settlementProvider(settlement));
   res.sendStatus(204);
  }
  r.post('/check',wrap((req,res)=>check(req,res,false)));

@@ -1,0 +1,40 @@
+name: Plus USDC dependency preparation
+on:
+  push:
+    branches: ['draft/plus-entitlement-001']
+    paths: ['.github/workflows/plus-usdc-lockfile.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: identity
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --save-exact @solana/web3.js@1.98.4
+      - run: npm ci
+      - run: node --test plus-launch-reconciliation.test.mjs
+      - run: |
+          node --input-type=module -e "import {PublicKey} from '@solana/web3.js'; const wallet=new PublicKey('BoDvUn2g16SNC57ikxSwpMHEVpmL4WWqDxLx7c2d7HMb'); const token=new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'); const mint=new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'); const program=new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'); console.log('Plus canonical USDC ATA:',PublicKey.findProgramAddressSync([wallet.toBuffer(),token.toBuffer(),mint.toBuffer()],program)[0].toBase58())"
+      - name: Commit generated dependency files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Pin Solana dependency for Plus canonical USDC validation"
+            git push origin HEAD:draft/plus-entitlement-001
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plus-solana-lockfile
+          path: |
+            identity/package.json
+            identity/package-lock.json
