@@ -50,13 +50,17 @@ export function readiness(row){
 }
 export function installSettings(r,pool,wrap,network,founder,defaults,limit){
  const read=async()=> (await pool.query('SELECT * FROM plus_payment_settings WHERE network=$1',[network])).rows[0];
- const present=row=>({network,revision:row.revision,cash,settings:{...defaults,...row.settings},checks:readiness(row),
-  requested:!!row.requested_by,enabled:false,blockers:network==='devnet'?['Devnet only']: [
-   'Cash is sandbox only. Live settlement and ledger isolation require verification.',
-   'Plus checkout is Devnet only. Signed Devnet verification and shared replay prevention and reconciliation are required.']});
+ const present=async row=>{
+  const checks=readiness(row);
+  const config=network==='mainnet-beta'?await approvedConfig(pool,process.env,founder):{enabled:false};
+  const blockers=Object.entries(checks).filter(([,ok])=>!ok).map(([label])=>label);
+  if(network==='devnet')blockers.push('Devnet only');
+  else if(!config.enabled && blockers.length===0)blockers.push(row.requested_by?'Mainnet deployment approval or wallet verification pending':'Founder review request required');
+  return {network,revision:row.revision,cash,settings:{...defaults,...row.settings},checks,requested:!!row.requested_by,enabled:config.enabled,blockers};
+ };
  const path='/admin/payments';
  r.use(path,(req,res,next)=>req.profile.id===founder?next():res.sendStatus(403));
- r.get(path,wrap(async(req,res)=>res.json(present(await read()))));
+ r.get(path,wrap(async(req,res)=>res.json(await present(await read()))));
  r.post(path,wrap(async(req,res)=>{
   const {action,revision,settings,confirm}=req.body||{};
   if(network!=='mainnet-beta'||!['save','verify','request','revoke'].includes(action))return res.sendStatus(403);
@@ -84,7 +88,7 @@ export function installSettings(r,pool,wrap,network,founder,defaults,limit){
    audit AS (INSERT INTO plus_admin_log SELECT $5::uuid,'payments '||network||' '||$4||' rev '||revision,now() FROM changed)
    SELECT * FROM changed`,[network,revision,JSON.stringify(action==='save'?settings:row.settings),action,founder]);
   if(!result.rows.length)return res.sendStatus(409);
-  res.json(present(result.rows[0]));
+  res.json(await present(result.rows[0]));
  }));
  return async id=>id===founder||!!(await read()).settings.admins?.includes(id);
 }
